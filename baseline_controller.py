@@ -10,7 +10,6 @@ def skew(a: np.ndarray) -> np.ndarray:
     return np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
 @dataclass
 class BaselineGains:
-    """[14] Table I gains (default). Fig. 6 gains of the 2019 paper are not published."""
     pmax: float = 1.0    # saturation level of sigma(x) = pmax * tanh(k1 x / pmax)
     k1: float = 0.7      # slope of sigma at 0
     k2: float = 0.9      # velocity-error gain of the double integrator law
