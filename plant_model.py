@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
+import backstepping_controller
 from scipy.integrate import solve_ivp
 
 # System parameters
@@ -58,15 +59,13 @@ def dynamics(x, u):
 
 
 def control_input(t, x):
+    pL = x[0:3]
+    vL = x[3:6]
+    q = x[6:9]
+    w = x[9:12]
+    R = x[12:21].reshape(3, 3)
     # returns u = [T, Omega_x, Omega_y, Omega_z] at time t.
-    # Here: hover thrust, plus a roll-rate kick between 0.2 s and 0.3 s.
-    # (Later, the backstepping controller goes in here and can use the state x.)
-    T_hover = M * g
-    u = np.array([T_hover, 0.0, 0.0, 0.0])
-    if 0.2 <= t < 0.3:
-        u[1] = 0.5
-    return u
-
+    return  backstepping_controller.control(t, pL, vL, q, w, R)
 
 def rhs(t, x):
     # the function solve_ivp calls: it must return dx/dt given (t, x)
