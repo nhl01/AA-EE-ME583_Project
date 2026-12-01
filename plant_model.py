@@ -1,20 +1,14 @@
 import numpy as np
-import matplotlib
 import matplotlib.pyplot as plt
 from scipy.integrate import solve_ivp
 
-# System parameters
-mQ = 0.21    # quadrotor mass [kg]
-mL = 0.06    # load mass [kg]
-l = 0.6      # cable length [m]
-g = 9.81     # gravity [m/s^2]
-M = mQ + mL  # total mass
+from params import PlantParams, SimConfig, E3, NOMINAL
 
-e3 = np.array([0.0, 0.0, 1.0])   # z axis (points DOWN in the inertial frame)
+e3 = E3   # z axis (points DOWN in the inertial frame)
 
 
 def S(x):
-    return np.array([[0.0, -x[2], x[1]],[x[2], 0.0, -x[0]], [-x[1], x[0], 0.0]])
+    return np.array([[0.0, -x[2], x[1]], [x[2], 0.0, -x[0]], [-x[1], x[0], 0.0]])
 
 
 # State vector x has 21 numbers:
@@ -28,9 +22,17 @@ def S(x):
 #   u[0]   = T      (total thrust)
 #   u[1:4] = Omega  (body angular velocity)
 
-def dynamics(x, u):
+def initial_state():
+    """Load 1 m above the origin, cable hanging straight down, level quad."""
+    x0 = np.zeros(21)
+    x0[0:3] = [0, 0, -1.0]         # pL  (z is down, so -1 means 1 m up)
+    x0[6:9] = [0, 0, 1.0]          # q
+    x0[12:21] = np.eye(3).ravel()  # R
+    return x0
+
+
+def dynamics(x, u, p: PlantParams = NOMINAL):
     # unpack the state
-    pL = x[0:3]
     vL = x[3:6]
     q = x[6:9]
     w = x[9:12]
@@ -48,63 +50,51 @@ def dynamics(x, u):
 
     # equations from paper
     pL_dot = vL
-    vL_dot = PqF / M - (mQ * l / M) * (w @ w) * q + g * e3
+    vL_dot = PqF / p.M - (p.mQ * p.l / p.M) * (w @ w) * q + p.g * e3
     q_dot = -S(q) @ w
-    w_dot = -S(q) @ F / (mQ * l)
+    w_dot = -S(q) @ F / (p.mQ * p.l)
     R_dot = R @ S(Omega)
 
     # pack everything back into one vector
     return np.concatenate([pL_dot, vL_dot, q_dot, w_dot, R_dot.ravel()])
 
 
-def control_input(t, x):
+def control_input(t, x, p: PlantParams = NOMINAL):
     # returns u = [T, Omega_x, Omega_y, Omega_z] at time t.
     # Here: hover thrust, plus a roll-rate kick between 0.2 s and 0.3 s.
-    # (Later, the backstepping controller goes in here and can use the state x.)
-    T_hover = M * g
+    T_hover = p.M * p.g
     u = np.array([T_hover, 0.0, 0.0, 0.0])
     if 0.2 <= t < 0.3:
         u[1] = 0.5
     return u
 
 
-def rhs(t, x):
+def rhs(t, x, p: PlantParams = NOMINAL):
     # the function solve_ivp calls: it must return dx/dt given (t, x)
-    u = control_input(t, x)
-    return dynamics(x, u)
+    return dynamics(x, control_input(t, x, p), p)
 
 
-def cable_tension(x, u):
+def cable_tension(x, u, p: PlantParams = NOMINAL):
     # tension in the cable from eq. (4). It must stay > 0 or the cable goes slack.
     q = x[6:9]
-    vL_dot = dynamics(x, u)[3:6]
-    return q @ (mL * (g * e3 - vL_dot))
+    vL_dot = dynamics(x, u, p)[3:6]
+    return q @ (p.mL * (p.g * e3 - vL_dot))
 
 
 # Test: hover, then give a short roll-rate kick
 if __name__ == "__main__":
-    t_end = 10.0
+    p, cfg = NOMINAL, SimConfig()
 
-    # initial state: load 1 m above the origin, cable hanging straight down,
-    x0 = np.zeros(21)
-    x0[0:3] = [0, 0, -1.0]        # pL  (z is down, so -1 means 1 m up)
-    x0[6:9] = [0, 0, 1.0]         # q
-    x0[12:21] = np.eye(3).ravel() # R
+    t_log = np.linspace(0, cfg.t_end, cfg.n_log)
+    sol = solve_ivp(rhs, (0, cfg.t_end), initial_state(), args=(p,), method="DOP853",
+                    t_eval=t_log, rtol=cfg.rtol, atol=cfg.atol, max_step=cfg.max_step)
 
-    # solve_ivp does all the integrating.
-    t_log = np.linspace(0, t_end, 5001)
-    sol = solve_ivp(rhs, (0, t_end), x0, method="DOP853",
-                    t_eval=t_log, rtol=1e-9, atol=1e-12, max_step=0.01)
-
-    X = sol.y.T                   # one row per time step, 21 columns
+    X = sol.y.T
     pL_log = X[:, 0:3]
     q_log = X[:, 6:9]
 
-    # cable tension at every saved time
-    TL_log = np.zeros(len(t_log))
-    for i in range(len(t_log)):
-        u = control_input(t_log[i], X[i])
-        TL_log[i] = cable_tension(X[i], u)
+    TL_log = np.array([cable_tension(X[i], control_input(t_log[i], X[i], p), p)
+                       for i in range(len(t_log))])
 
     print("solver success:", sol.success)
     print("min cable tension =", TL_log.min(), "N (must be > 0)")
@@ -121,13 +111,5 @@ if __name__ == "__main__":
     ax[2].set_xlabel("time [s]")
     for a in ax:
         a.grid(True)
-
     fig.tight_layout()
-    plt.show()
-
-    plt.plot(t_log, pL_log)
-    plt.xlabel("time [s]")
-    plt.ylabel("load position pL [m]")
-    plt.legend(["x", "y", "z"])
-    plt.grid(True)
     plt.show()
