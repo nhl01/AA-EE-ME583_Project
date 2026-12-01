@@ -4,7 +4,7 @@ from scipy.integrate import solve_ivp
 
 from params import PlantParams, SimConfig, E3, NOMINAL
 
-e3 = E3   # z axis (points DOWN in the inertial frame)
+e3 = E3   # z axis
 
 
 def S(x):
