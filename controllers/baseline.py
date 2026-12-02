@@ -9,6 +9,7 @@ class Baseline:
         pL, vL, q, w = x[0:3], x[3:6], x[6:9], x[9:12]
         R = x[12:21].reshape(3, 3)
         xi = x[21:27]
+        pQ = pL - p.l * q
         vQ = vL - p.l * (-S(q) @ w)
         ctrl = BaselineController(mass=p.M, g=p.g)   # total mass, see README note
         T, Omega, xi_dot, _ = ctrl.compute(t, pQ, vQ, R, xi, slung_load_reference(t, p.l))
