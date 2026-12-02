@@ -16,6 +16,7 @@ def main():
     # Add ctl.baseline and ctl.backstepping here once they're implemented.
     to_run = {
         "open-loop kick": ctl.hover_kick,
+        "baseline": ctl.baseline,
     }
 
     results = {}
