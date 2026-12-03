@@ -19,7 +19,8 @@ class SimConfig:
     rtol: float = 1e-9
     atol: float = 1e-12
     max_step: float = 0.01
-
+    method: str = "DOP853"
+    
 E3 = np.array([0.0, 0.0, 1.0])   # frame convention (z down), not a tunable parameter
 
 @dataclass(frozen=True)
