@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from dataclasses import replace
 from scipy.integrate import solve_ivp
 
-from params_config import NOMINAL as p, SimConfig, E3
+from params_config import NOMINAL, SimConfig, E3
 from plant_model import dynamics, initial_state, S
 from baseline_controller import BaselineController, slung_load_reference
 from matplotlib.lines import Line2D
@@ -11,7 +11,7 @@ from matplotlib.animation import FuncAnimation
 
 
 cfg = replace(SimConfig(), t_end=20.0, n_log=2001, rtol=1e-8, atol=1e-10)
-ctrl = BaselineController(mass=p.M, g=p.g)   # total mass (quad + load)
+ctrl = BaselineController(mass=NOMINAL.M, g=NOMINAL.g)   # total mass (quad + load)
 N = 21                                       # plant state size
 
 
@@ -20,12 +20,12 @@ def rhs(t, X):
     pL, vL, q, w = x[0:3], x[3:6], x[6:9], x[9:12]
     R = x[12:21].reshape(3, 3)
 
-    pQ = pL - p.l * q                        # quad position
-    vQ = vL + p.l * S(q) @ w                 # quad velocity
+    pQ = pL - NOMINAL.l * q                        # quad position
+    vQ = vL + NOMINAL.l * S(q) @ w                 # quad velocity
 
-    T, Omega, xi_dot, _ = ctrl.compute(t, pQ, vQ, R, xi, slung_load_reference(t, p.l))
+    T, Omega, xi_dot, _ = ctrl.compute(t, pQ, vQ, R, xi, slung_load_reference(t, NOMINAL.l))
     u = np.concatenate([[T], Omega])
-    return np.concatenate([dynamics(x, u, p), xi_dot])
+    return np.concatenate([dynamics(x, u, NOMINAL), xi_dot])
 
 
 X0 = np.concatenate([initial_state(), ctrl.initial_internal_state()])
@@ -34,11 +34,11 @@ sol = solve_ivp(rhs, (0, cfg.t_end), X0, t_eval=t, method="DOP853",
                 rtol=cfg.rtol, atol=cfg.atol, max_step=cfg.max_step)
 
 pL = sol.y[0:3].T
-pL_ref = np.array([slung_load_reference(ti, p.l)[0] + p.l * E3 for ti in t])
+pL_ref = np.array([slung_load_reference(ti, NOMINAL.l)[0] + NOMINAL.l * E3 for ti in t])
 
 q = sol.y[6:9].T
-pQ = pL - p.l * q                                           # actual quad position
-pQ_ref = np.array([slung_load_reference(ti, p.l)[0] for ti in t])
+pQ = pL - NOMINAL.l * q                                           # actual quad position
+pQ_ref = np.array([slung_load_reference(ti, NOMINAL.l)[0] for ti in t])
 
 fig = plt.figure(figsize=(8, 7))
 ax = fig.add_subplot(projection="3d")
