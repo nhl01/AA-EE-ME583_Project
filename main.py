@@ -1,5 +1,6 @@
 """Entry point: choose controllers, run them under identical conditions, report."""
 import matplotlib.pyplot as plt
+from dataclasses import replace
 
 from params_config import NOMINAL, SimConfig, default_x0
 from sim import run_sim
@@ -14,7 +15,7 @@ import controllers as ctl
 
 
 def main():
-    cfg = SimConfig()
+    cfg = replace(SimConfig(), t_end=20.0, n_log=2001, rtol=1e-8, atol=1e-10)
     x0 = default_x0()
     p = NOMINAL
 
