@@ -11,7 +11,7 @@ Input u (4):
     u[1:4]   Omega body angular velocity
 """
 import numpy as np
-from params import E3
+from params_config import E3
 
 
 def S(x):
