@@ -19,6 +19,7 @@ A reference is any callable ref(t) -> array of shape (5, 3) holding
 [p_Ld, p_Ld', p_Ld'', p_Ld''', p_Ld''''] at time t (the paper requires C^5).
 """
 import numpy as np
+import params_config
 
 
 def S(x):
@@ -29,19 +30,7 @@ def S(x):
 
 
 def circle_ref(t):
-    """
-    Reference Trajectory
-    Currently we are using the paper example.
-    """
-    c, s = np.cos(t), np.sin(t)
-    return np.array([
-        [c, s, -1 - 0.2 * c],
-        [-s, c, 0.2 * s],
-        [-c, -s, 0.2 * c],
-        [s, -c, -0.2 * s],
-        [c, s, -0.2 * c],
-    ])
-
+    return params_config.reference(t, params_config.REF)
 
 class BacksteppingController:
     e3 = np.array([0.0, 0.0, 1.0])
