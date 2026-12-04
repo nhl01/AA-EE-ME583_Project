@@ -1,7 +1,7 @@
 """Entry point: choose controllers, run them under identical conditions, report."""
 import matplotlib.pyplot as plt
 
-from params import NOMINAL, SimConfig, default_x0
+from params_config import NOMINAL, SimConfig, default_x0
 from sim import run_sim
 from analysis import summarize
 from plotting import plot_states, plot_compare
