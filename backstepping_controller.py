@@ -36,7 +36,10 @@ class BacksteppingController:
     e3 = np.array([0.0, 0.0, 1.0])
 
     def __init__(self, ref=circle_ref,
-                 mQ=0.21, mL=0.06, l=0.6, g=9.81,
+                 mQ=params_config.NOMINAL.mQ, 
+                 mL=params_config.NOMINAL.mL, 
+                 l=params_config.NOMINAL.l, 
+                 g=params_config.NOMINAL.g,
                  kp=4.0, kv=4.0, kq=2.0, kw=1.5, kr=2.5,
                  hq=1.0, hw=1.0, hr=1.0, beta=0.5,
                  fd_step=1e-6, eps=1e-9):
