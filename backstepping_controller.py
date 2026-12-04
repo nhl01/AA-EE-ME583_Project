@@ -33,7 +33,7 @@ def circle_ref(t):
     return params_config.reference(t, params_config.REF)
 
 class BacksteppingController:
-    e3 = np.array([0.0, 0.0, 1.0])
+    e3 = params_config.E3
 
     def __init__(self, ref=circle_ref,
                  mQ=params_config.NOMINAL.mQ, 
