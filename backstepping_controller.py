@@ -80,7 +80,7 @@ class BacksteppingController:
         return -S(q) @ w
 
     # ------------------------------------------------------- backstep 1: load position
-    def layer1(self, t, pL, vL):
+    def positionControl(self, t, pL, vL):
         """Eqs. 13, 14, 17, 18. Returns zp, zv, Fq, qd."""
         r = self.ref(t)
         zp = pL - r[0]
@@ -90,7 +90,8 @@ class BacksteppingController:
         n = np.linalg.norm(Fq)
         if n < self.eps:
             raise ValueError("||Fq|| ~ 0: desired cable direction undefined")
-        return zp, zv, Fq, Fq / n                                     # Eq. 18
+        qd = Fq / n
+        return zp, zv, Fq, qd                                   # Eq. 18
 
     def F_q_dot(self, t, q, zv, Fq):
         """Eq. 23: dFq/dt along the F = Fd flow."""
@@ -144,7 +145,7 @@ class BacksteppingController:
         Analytic: omega_d depends on Pq(F) only through zv' = Pq(F)/M + ..., and
         dFq/dc = M kv q / M, d(Fq')/dc = (kp - kv^2) q.
         """
-        _, zv, Fq, qd = self.layer1(t, pL, vL)
+        _, zv, Fq, qd = self.positionControl(t, pL, vL)
         Fqd = self.F_q_dot(t, q, zv, Fq)
         n = np.linalg.norm(Fq)
         dqd = (self.kv / n) * (q - qd * (qd @ q))        # d qd / dc
@@ -169,7 +170,7 @@ class BacksteppingController:
 
     def Fd_of_state(self, t, pL, vL, q, w):
         """Fd as a function of (t, pL, vL, q, w) only (independent of R)."""
-        _, zv, Fq, qd = self.layer1(t, pL, vL)
+        _, zv, Fq, qd = self.positionControl(t, pL, vL)
         return self.Fd(t, q, w, zv, Fq, qd)
 
     # ------------------------------------------------------- backstep 4: thrust / attitude
@@ -215,7 +216,7 @@ class BacksteppingController:
         Returns np.array([T, Omega_x, Omega_y, Omega_z]).
         """
         e3, M = self.e3, self.M
-        zp, zv, Fq, qd = self.layer1(t, pL, vL)
+        zp, zv, Fq, qd = self.positionControl(t, pL, vL)
         Fd_vec = self.Fd(t, q, w, zv, Fq, qd)
         r3 = R @ e3
         Td, r3d, T = self.thrust(Fd_vec, r3)
