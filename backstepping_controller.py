@@ -157,53 +157,111 @@ class BacksteppingController:
 
     # ------------------------------------------------------- backstep 3: virtual force
     def Fd(self, t, q, w, zv, Fq, qd):
-        """Eqs. 19, 27, 28: virtual force Fd = Pq(Fd) + Pi_q(Fd)."""
+        """
+        Virtual force the quadcopter should apply (Equation 28) in N. Shape (3,)
+        Fd = Pq(Fd) + Pi_q(Fd): along-cable part (Equation 19) plus across-cable part (Equation 27).
+        The actual thrust F = -T*r3 can only approximate Fd; the gap is handled in thrust() and control().
+        Parameters:
+            t: current simulation time (s)
+            q: actual cable direction, unit vector. Shape (3,)
+            w: actual cable angular velocity, q.w = 0. Shape (3,)
+            zv: load velocity error in m/s. Shape (3,)
+            Fq: force needed to impose u* on the load, equal to Pq(F) only when q = qd, in Newtons
+            qd: desired cable direction Fq/||Fq||. Shape (3,)
+        """
         mQ, l = self.mQ, self.l
+        # Along the cable (eq. 19): cancel Fq's cable component and the centripetal term in (Equation 9)
         Pq_Fd = -self.Pq(q, Fq) + mQ * l * (w @ w) * q                       # Eq. 19
-        wd = self.omega_d(t, q, zv, Fq, qd)
+        wd = self.omega_d(t, q, zv, Fq, qd) # desired cable angular velocity (equation 24)
+        # Across the cable (equation 27): S(q)@S(q) = -Pi_q, so this part is perpendicular to q.
+        # The bracket cancels the F-independent terms of z_w' and adds feedback:
+        #   -S(q) omega_d_dot : omega_d_dot term of z_w' (evaluated at F = Fd; the
+        #       F != Fd correction is the b_vec term in Eq. 32)
+        #   S(q') (w - wd)    : q' term of z_w'
+        #   (hq/hw) qd : cancels the hq qd^T z_w cross term in V2' (Eq. 26)
+        #   (kw/hw) z_w : damping, gives -kw |z_w|^2 in V3' (W3)
         inner = (-S(q) @ self.omega_d_dot(t, q, w, zv, Fq, qd)
                  + S(self.q_dot(q, w)) @ (w - wd)
                  + (self.hq / self.hw) * qd
                  + (self.kw / self.hw) * self.z_omega(q, w, wd))
         Pi_Fd = mQ * l * S(q) @ S(q) @ inner                                  # Eq. 27
-        return Pq_Fd + Pi_Fd
+        Fd = Pq_Fd + Pi_Fd
+        return Fd
 
     def Fd_of_state(self, t, pL, vL, q, w):
-        """Fd as a function of (t, pL, vL, q, w) only (independent of R)."""
+        """
+        Fd as a function of the raw state (t, pL, vL, q, w) only in N. Shape (3,).
+        It does not depend on R. This lets Fd_dot differentiate Fd along the flow
+        by finite differences, since each perturbed state goes straight through positionControl and Fd."""
         _, zv, Fq, qd = self.positionControl(t, pL, vL)
         return self.Fd(t, q, w, zv, Fq, qd)
 
     # ------------------------------------------------------- backstep 4: thrust / attitude
     def thrust(self, Fd_vec, r3):
-        """Eq. 29. Returns Td, r3d, T."""
+        """
+        Equation 29. Thrust magnitude and desired thrust direction.
+        Parameters:
+            Fd_vec: virtual force from Fd() [N]. Shape (3,)
+            r3: actual body z axis R @ e3, unit vector. Shape (3,)
+        """
         Td = np.linalg.norm(Fd_vec)
         if Td < self.eps:
-            raise ValueError("||Fd|| ~ 0: desired thrust direction undefined")
+            raise ValueError("||Fd|| is near 0: desired thrust direction undefined")
+        # Thrust acts along -r3 (F = -T R e3), so the desired r3 is opposite to Fd
         r3d = -Fd_vec / Td
-        return Td, r3d, Td * (r3d @ r3)
+        # T is chosen so that F = -T*r3 = Pr3(Fd), the best the quadrotor can do along r3.
+        # The leftover Fd - F = Pi_r3(Fd) is removed by rotating r3 toward r3d (Omega in control()).
+        # T = Td when r3 = r3d. Nothing prevents T < 0 if r3 is >90 degrees off r3d.
+        T = Td * (r3d @ r3)
+        return Td, r3d, T
 
-    def flow(self, vL, q, w, F):
-        """Eqs. 8-11 for an actual force F. Returns pL', vL', q', w'."""
+    def load_cable_dynamics(self, vL, q, w, F):
+        """
+        Right-hand side of the load and cable dynamics (Equations 8-11) for a given actual force F.
+
+        Parameters:
+            vL: load velocity in m/s. Shape (3,)
+            q:  cable direction, unit vector. Shape (3,)
+            w:  cable angular velocity, q.w = 0 in rad/s. Shape (3,)
+            F:  force applied by the quadrotor in N. Shape (3,)"""
+        # Equation 9: only the cable-direction part of F moves the load;
+        # the -(mQ l / M)|w|^2 q term is the centripetal term (it cancels when F = Fd)
         vL_dot = (self.Pq(q, F) / self.M
                   - (self.mQ * self.l / self.M) * (w @ w) * q
                   + self.g * self.e3)
-        return vL, vL_dot, self.q_dot(q, w), -S(q) @ F / (self.mQ * self.l)
+        qdot = self.q_dot(q, w)
+        # Equation 11: S(q) F = S(q) Pi_q(F), so only the across-cable part of F spins the cable
+        wdot = -S(q) @ F / (self.mQ * self.l)
+        return vL, vL_dot, qdot, wdot
 
     def Fd_dot(self, t, pL, vL, q, w, F, ds=None):
         """
-        dFd/dt along the true dynamics (central difference). F is the ACTUAL force
-        -T r3, not Fd: the (F - Fd) terms in Eq. 33 come from this.
-        The reference is evaluated exactly at t +/- ds.
+        Time derivative of Fd along the actual closed-loop dynamics in N/s. Shape (3,).
+        Central finite difference: step t and every state variable by its own derivative.
+        Needed for r3d_dot (the paper's analytic derivative of Equation 28 is long).
+
+        Parameters:
+            t:  current simulation time (s)
+            pL, vL: load position in m and velocity in m/s. Shape (3,)
+            q, w:   cable direction (unit) and angular velocity (q.w = 0). Shape (3,)
+            F:  actual thrust force -T*r3 in N, Shape (3,). This is not Fd: the state moves with F,
+                and using Fd here would drop the (F - Fd) terms that (Equation 33) relies on.
+            ds: finite-difference step (s)
         """
         ds = self.fd_step if ds is None else ds
-        pLd, vLd, qd_, wd_ = self.flow(vL, q, w, F)
+        pLd, vLd, qd_, wd_ = self.load_cable_dynamics(vL, q, w, F)
         plus = self.Fd_of_state(t + ds, pL + pLd * ds, vL + vLd * ds, q + qd_ * ds, w + wd_ * ds)
         minus = self.Fd_of_state(t - ds, pL - pLd * ds, vL - vLd * ds, q - qd_ * ds, w - wd_ * ds)
         return (plus - minus) / (2 * ds)
 
     @staticmethod
     def r3d_dot(Fd_vec, Fd_dot_vec):
-        """d/dt of r3d = -Fd/||Fd||."""
+        """
+        Time derivative of the desired thrust direction r3d = -Fd/||Fd|| in 1/s. Shape (3,).
+        Same normalized-vector derivative as qd_dot, with the sign of r3d (after Equation 31).
+        Parameters:
+            Fd_vec: virtual force from Fd() in N. Shape (3,)
+            Fd_dot_vec: its true derivative from Fd_dot() in N/s. Shape (3,)"""
         Td = np.linalg.norm(Fd_vec)
         r3d = -Fd_vec / Td
         return -(Fd_dot_vec - r3d * (r3d @ Fd_dot_vec)) / Td
@@ -211,26 +269,38 @@ class BacksteppingController:
     # ------------------------------------------------------- full control law
     def control(self, t, pL, vL, q, w, R, Omega3=0.0):
         """
-        Eqs. 29 and 32. R maps body -> inertial; Omega is the body-frame rate command.
-        Omega3 (yaw rate) is free, Remark 1; default 0.
+        Backstepping thrust and angular-velocity command (Equations 29 and 32).
+        R maps body -> inertial; Omega is the body-frame rate command.
+        Omega3 (yaw rate) is free, Remark 1 from paper; default 0.
+        Parameters:
+            t:  current time (s)
+            pL, vL: load position in m and velocity in m/s. Shape (3,), inertial frame
+            q, w:   cable direction (unit) and angular velocity (q.w = 0). Shape (3,)
+            R:  quadrotor rotation matrix (body to inertial). Shape (3, 3)
         Returns np.array([T, Omega_x, Omega_y, Omega_z]).
         """
         e3, M = self.e3, self.M
+        # positionControl and virtual force Fd (Equations 13-28)
         zp, zv, Fq, qd = self.positionControl(t, pL, vL)
         Fd_vec = self.Fd(t, q, w, zv, Fq, qd)
+        # Thrust (Equation 29): r3 = R*e3 is the actual thrust axis; T makes F = Pr3(Fd)
         r3 = R @ e3
         Td, r3d, T = self.thrust(Fd_vec, r3)
+        # Actual force. Must exist before Fd_dot because the state moves with F not Fd.
         F = -T * r3
         r3d_dot = self.r3d_dot(Fd_vec, self.Fd_dot(t, pL, vL, q, w, F))
         zw = self.z_omega(q, w, self.omega_d(t, q, zv, Fq, qd))
         b = self.b_vec(t, pL, vL, q, w)
-        # the bracket in Eq. 32 collapses to s * q
+        # Scalar s: the whole third bracket in (Equation 32) is s*q (the q*q^T projects onto q)
         s = ((self.beta * zp + zv) @ q / M
              - self.kv * self.hq * (1 - (qd @ q) ** 2) / np.linalg.norm(Fq)
              - self.hw * (zw @ S(q) @ b))
+        # Bracket of (Equation 32), in the body frame (R.T maps inertial to body)
+        # First term is feedforward: follow moving r3d; 2nd term is feedback: rotating r3 toward r3d; last term cancels cross terms from F != Fd
         inner = (R.T @ S(r3d) @ r3d_dot
                  + (self.kr / self.hr) * (S(e3) @ R.T @ r3d)
                  + (Td / self.hr) * s * (S(e3) @ R.T @ q))
+        # -S(e3)^2 = diag(1,1,0): drops the z component, so Omega_3 = 0 (Remark 1)
         Omega = -S(e3) @ S(e3) @ inner + Omega3 * e3
         return np.concatenate([[T], Omega])
 
@@ -239,5 +309,5 @@ _default = BacksteppingController()
 
 
 def control(t, pL, vL, q, w, R):
-    """Module-level entry point used by plant_model.control_input."""
+    """Module-level entry point used by plant"""
     return _default.control(t, pL, vL, q, w, R)
