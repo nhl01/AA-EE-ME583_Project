@@ -22,14 +22,17 @@ import numpy as np
 
 
 def S(x):
-    """Skew-symmetric matrix, S(x) y = x cross y (Section II)."""
+    """Skew-symmetric matrix, S(x) y = x cross y."""
     return np.array([[0.0, -x[2], x[1]],
                      [x[2], 0.0, -x[0]],
                      [-x[1], x[0], 0.0]])
 
 
 def circle_ref(t):
-    """Eq. 43 (circle on an inclined plane) and its first four derivatives. Shape (5, 3)."""
+    """
+    Reference Trajectory
+    Currently we are using the paper example.
+    """
     c, s = np.cos(t), np.sin(t)
     return np.array([
         [c, s, -1 - 0.2 * c],
@@ -71,17 +74,32 @@ class BacksteppingController:
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def Pq(q, y):
-        """Projection of y along q: q (q^T y)  (Section II)."""
+        """
+        Finds the Parallel component of a vector
+        """
         return q * (q @ y)
 
     @staticmethod
     def q_dot(q, w):
-        """Eq. 10: q' = -S(q) w  (= w x q)."""
+        """
+        cable direction derivative (velocity of cable unit vector)
+        """
         return -S(q) @ w
 
     # ------------------------------------------------------- backstep 1: load position
     def positionControl(self, t, pL, vL):
-        """Eqs. 13, 14, 17, 18. Returns zp, zv, Fq, qd."""
+        """
+        Eqs. 13, 14, 17, 18. Determine desired cable direction.
+
+        We define the position error for both load and drone,
+        then we find a desired acceleration using gains kv & kp,
+        and virtual force with system mass.
+
+        After that we implement a check for near zero force values,
+        then we use magnitude and Virtual Force Vector to find the unit vector of desired cable direction.
+
+        Returns zp, zv, Fq, qd.
+        """
         r = self.ref(t)
         zp = pL - r[0]
         zv = vL - r[1]
@@ -94,7 +112,12 @@ class BacksteppingController:
         return zp, zv, Fq, qd                                   # Eq. 18
 
     def F_q_dot(self, t, q, zv, Fq):
-        """Eq. 23: dFq/dt along the F = Fd flow."""
+        """
+        Eq. 23:  Calculate nominal force derivative.
+
+        Since the target position is moving, the desired force vector is constantly changing,
+        we need to find the rate of change of the force vector to account for that movement.
+        """
         r = self.ref(t)
         return self.M * (self.kp * zv
                          - self.kv * (self.Pq(q, Fq) / self.M - self.g * self.e3 + r[2])
@@ -102,17 +125,28 @@ class BacksteppingController:
 
     # ------------------------------------------------------- backstep 2: cable direction
     def omega_d(self, t, q, zv, Fq, qd):
-        """Eq. 24: desired cable angular velocity."""
+        """
+        Eq. 24: desired cable angular velocity.
+
+        since cable has to rotate to match desired its position,
+        there is a certain ddesired anugular velocity we want for the cable.
+        """
         return ((self.kq / self.hq) * (S(q) @ qd)
                 + (S(qd) @ self.F_q_dot(t, q, zv, Fq)) / np.linalg.norm(Fq))
 
     @staticmethod
     def z_omega(q, w, wd):
-        """Eq. 25: S(q)(w - wd), perpendicular to q."""
+        """
+        Eq. 25: Calculate projected angular velocity error
+        S(q)(w - wd), perpendicular to q.
+        """
         return S(q) @ (w - wd)
 
     def F_q_ddot(self, t, q, w, zv, Fq):
-        """Derivative of Eq. 23 along the F = Fd flow."""
+        """
+        Derivative of Eq. 23 along the F = Fd flow.
+        need this second derivative to find derivative of omega_d later
+        """
         r = self.ref(t)
         qdot = self.q_dot(q, w)
         Fqdot = self.F_q_dot(t, q, zv, Fq)
@@ -122,13 +156,20 @@ class BacksteppingController:
 
     @staticmethod
     def qd_dot(Fq, Fqdot):
-        """d/dt of qd = Fq/||Fq|| at F = Fd."""
+        """
+        d/dt of qd = Fq/||Fq|| at F = Fd.
+        used later to find derivative of omega_d
+        """
         n = np.linalg.norm(Fq)
         qd = Fq / n
         return (Fqdot - qd * (qd @ Fqdot)) / n
 
     def omega_d_dot(self, t, q, w, zv, Fq, qd):
-        """d/dt of Eq. 24 at F = Fd (the omega_d_dot|F=Fd term of Eq. 27)."""
+        """
+        Differentiate desired cable angular velocity.
+        d/dt of omega_d at F = Fd
+        which is the omega_d_dot|F=Fd term (the first term) of Eq. 27).
+        """
         Fn = np.linalg.norm(Fq)
         qdot = self.q_dot(q, w)
         Fqd = self.F_q_dot(t, q, zv, Fq)
@@ -139,9 +180,13 @@ class BacksteppingController:
                  - S(qd) @ Fqd * (qd @ Fqd) / Fn ** 2)
         return term1 + term2
 
-    def b_vec(self, t, pL, vL, q, w):
+    def omega_d_dotSensitivity(self, t, pL, vL, q, w):
         """
-        b = d(omega_d_dot)/dc, where Pq(F) = c q  (the dOmega_d_dot/dPq(F) q q^T term of Eq. 32).
+        b = d(omega_d_dot)/dc, where Pq(F) = c q
+        (the dOmega_d_dot/dPq(F) q q^T term of Eq. 32).
+
+        Computes Force-to-angular-acceleration sensitivity.
+
         Analytic: omega_d depends on Pq(F) only through zv' = Pq(F)/M + ..., and
         dFq/dc = M kv q / M, d(Fq')/dc = (kp - kv^2) q.
         """
@@ -176,7 +221,7 @@ class BacksteppingController:
         # Across the cable (equation 27): S(q)@S(q) = -Pi_q, so this part is perpendicular to q.
         # The bracket cancels the F-independent terms of z_w' and adds feedback:
         #   -S(q) omega_d_dot : omega_d_dot term of z_w' (evaluated at F = Fd; the
-        #       F != Fd correction is the b_vec term in Eq. 32)
+        #       F != Fd correction uses the sensitivity b in Eq. 32)
         #   S(q') (w - wd)    : q' term of z_w'
         #   (hq/hw) qd : cancels the hq qd^T z_w cross term in V2' (Eq. 26)
         #   (kw/hw) z_w : damping, gives -kw |z_w|^2 in V3' (W3)
@@ -290,7 +335,7 @@ class BacksteppingController:
         F = -T * r3
         r3d_dot = self.r3d_dot(Fd_vec, self.Fd_dot(t, pL, vL, q, w, F))
         zw = self.z_omega(q, w, self.omega_d(t, q, zv, Fq, qd))
-        b = self.b_vec(t, pL, vL, q, w)
+        b = self.omega_d_dotSensitivity(t, pL, vL, q, w)
         # Scalar s: the whole third bracket in (Equation 32) is s*q (the q*q^T projects onto q)
         s = ((self.beta * zp + zv) @ q / M
              - self.kv * self.hq * (1 - (qd @ q) ** 2) / np.linalg.norm(Fq)
