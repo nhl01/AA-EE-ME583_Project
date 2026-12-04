@@ -1,10 +1,15 @@
 """Entry point: choose controllers, run them under identical conditions, report."""
 import matplotlib.pyplot as plt
 
-from params import NOMINAL, SimConfig, default_x0
+from params_config import NOMINAL, SimConfig, default_x0
 from sim import run_sim
 from analysis import summarize
-from plotting import plot_states, plot_compare
+from plotting import (
+    animate_system,
+    plot_compare,
+    plot_load_tracking,
+    plot_states,
+)
 import controllers as ctl
 
 
@@ -15,14 +20,17 @@ def main():
 
     # Add ctl.baseline and ctl.backstepping here once they're implemented.
     to_run = {
-        "open-loop kick": ctl.hover_kick,
+        "baseline": ctl.baseline,
     }
 
     results = {}
+    animations = {}
     for name, controller in to_run.items():
         res = run_sim(controller, x0, p, cfg)
         summarize(res, name)
         plot_states(res, title=name)
+        plot_load_tracking(res, p=p, title=name)
+        animations[name] = animate_system(res, p=p, title=name)
         results[name] = res
 
     if len(results) > 1:
