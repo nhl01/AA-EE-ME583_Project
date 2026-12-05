@@ -22,6 +22,7 @@ def main():
     # Add ctl.baseline and ctl.backstepping here once they're implemented.
     to_run = {
         "baseline": ctl.baseline,
+        "backstepping": ctl.backstepping
     }
 
     results = {}
