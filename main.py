@@ -1,8 +1,9 @@
 """Entry point: choose controllers, run them under identical conditions, report."""
+import numpy as np
 import matplotlib.pyplot as plt
 from dataclasses import replace
 
-from params_config import NOMINAL, SimConfig, default_x0
+from params_config import NOMINAL, SimConfig, default_x0, E3
 from sim import run_sim
 from analysis import summarize
 from plotting import (
@@ -11,7 +12,10 @@ from plotting import (
     plot_load_tracking,
     plot_states,
 )
+
+from render3d import render                           
 import controllers as ctl
+from controllers import baseline_controller as bc
 
 
 def main():
@@ -19,7 +23,6 @@ def main():
     x0 = default_x0()
     p = NOMINAL
 
-    # Add ctl.baseline and ctl.backstepping here once they're implemented.
     to_run = {
         "baseline": ctl.baseline,
     }
@@ -37,7 +40,13 @@ def main():
     if len(results) > 1:
         plot_compare(results)
 
-    plt.show()
+    plt.show() 
+
+    # 3D render, after the matplotlib windows are closed
+    for name, res in results.items():                              
+        t = res["t"]                                               
+        pL_ref = np.array([bc.slung_load_reference(ti, p.l)[0] + p.l * E3 for ti in t])
+        render(t, res["X"].T, pL_ref, p.l, save=f"demo_{name}.mp4") 
 
 
 if __name__ == "__main__":
