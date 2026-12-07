@@ -2,7 +2,7 @@ import numpy as np
 import pyvista as pv
 
 Tf = np.diag([1.0, -1.0, -1.0])        # NED (z down) -> z-up for rendering (its own inverse)
-BG_TOP, BG_BOT = "#0b1020", "#1c2b4a"
+BG_TOP, BG_BOT = "#0b1020", "#e4e8ef"
 C_QUAD, C_LOAD, C_REF = "#f71212", "#10f15b", "#f4dc0a"
 
 
@@ -40,14 +40,11 @@ def render(t, Y, pL_ref, l, save="demo.mp4", fps=30, speed=1.0, scale=1.8, trail
     r, w, h = 0.075 * s, 0.008 * s, 0.002 * s
     blades = pv.Box((-r, r, -w, w, -h, h)).merge(pv.Box((-w, w, -r, r, -h, h)))
 
-    # ---- scene ----
+    #scene
     pl = pv.Plotter(off_screen=save is not None, window_size=(1920, 1080))
     pl.set_background(BG_BOT, top=BG_TOP)
     pl.enable_anti_aliasing("ssaa")
-    try:
-        pl.enable_shadows()
-    except Exception:
-        pass
+    
     pl.add_mesh(pv.Plane(center=(0, 0, 0), i_size=5, j_size=5, i_resolution=20, j_resolution=20),
                 color="#101828", show_edges=True, edge_color="#2a3a5c", opacity=0.9)
 
@@ -57,7 +54,7 @@ def render(t, Y, pL_ref, l, save="demo.mp4", fps=30, speed=1.0, scale=1.8, trail
     pl.add_mesh(pv.Spline(fl, 400).tube(radius=0.004), color="white", opacity=0.15)
 
     # moving parts
-    a_frame = pl.add_mesh(frame, color="#2b2f3a", metallic=0.6, smooth_shading=True)
+    a_frame = pl.add_mesh(frame, color="#09060f", metallic=0.6, smooth_shading=True)
     a_nose = pl.add_mesh(nose, color="#ff9f1c")
     a_rot = [pl.add_mesh(blades, color=C_QUAD, opacity=0.5) for _ in range(4)]
     a_load = pl.add_mesh(pv.Sphere(radius=0.05, theta_resolution=40, phi_resolution=40),
