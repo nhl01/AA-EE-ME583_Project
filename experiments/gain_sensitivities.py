@@ -26,11 +26,19 @@ for kp, kv in gain_pairs:
 
 # 1) x, y, z response for every gain pair, with the reference
 t = next(iter(results.values()))["t"]
-for idx, axis in enumerate("xyz"):
-    fig = plot_compare(results, idx=idx, ylabel=f"load {axis} [m]")
+fig, axes = plt.subplots(3, 1, figsize=(8, 10), sharex=True)
+for idx, (axis, ax) in enumerate(zip("xyz", axes)):
+    for name, res in results.items():
+        ax.plot(res["t"], res["X"][:, idx], label=name)
     ref = np.array([reference(float(ti), REF)[0, idx] for ti in t])
-    fig.axes[0].plot(t, ref, "k--", label="reference")
-    fig.axes[0].legend()
+    ax.plot(t, ref, "k--", label="reference")
+    ax.set_ylabel(f"load {axis} [m]")
+    ax.grid(True)
+
+axes[0].legend()
+axes[-1].set_xlabel("time [s]")
+fig.tight_layout()
+fig.savefig("experiments/figures/load_response.png", dpi=300, bbox_inches="tight")
 
 # 2) tracking error: distance between the load and the reference over time
 fig, ax = plt.subplots(figsize=(8, 4))
@@ -43,5 +51,6 @@ ax.set_ylabel("load position error [m]")
 ax.legend()
 ax.grid(True)
 fig.tight_layout()
+fig.savefig("experiments/figures/load_position_error.png", dpi=300, bbox_inches="tight")
 
 plt.show()
