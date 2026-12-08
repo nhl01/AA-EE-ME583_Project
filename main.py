@@ -5,16 +5,19 @@ from dataclasses import replace
 
 from params_config import NOMINAL, SimConfig, default_x0, E3
 from sim import run_sim
-from analysis import summarize
+from analysis import summarize, convergence_report
 from plotting import (
     animate_system,
     plot_compare,
     plot_load_tracking,
+    plot_load_tracking_3d,
     plot_states,
+    plot_convergence,
 )
 
 from render3d import render
 import controllers as ctl
+from controllers.backstepping import _ctl as backstepping_ctl
 from controllers import baseline_controller as bc
 
 
@@ -33,10 +36,14 @@ def main():
     for name, controller in to_run.items():
         res = run_sim(controller, x0, p, cfg)
         summarize(res, name)
-        plot_states(res, title=name)
-        plot_load_tracking(res, p=p, title=name)
+        plot_states(res, title="")
+        plot_load_tracking(res, p=p, title="")
+        plot_load_tracking_3d(res, title="")
         animations[name] = animate_system(res, p=p, title=name)
         results[name] = res
+        if name == "backstepping":
+            rep = convergence_report(res, backstepping_ctl)   # Sec. VI-A / VI-B numbers
+            plot_convergence(rep, title="")
 
     if len(results) > 1:
         plot_compare(results)
