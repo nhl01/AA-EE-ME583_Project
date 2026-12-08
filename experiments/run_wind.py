@@ -6,11 +6,12 @@ from scipy.integrate import solve_ivp
 
 from params_config import NOMINAL, SimConfig, default_x0
 from analysis import summarize
-from plotting import plot_states, plot_load_tracking, plot_compare
+from plotting import plot_states, plot_load_tracking, plot_compare, animate_system
 import controllers as ctl
 
 from .wind_config import WindConfig
 from .plant_wind import dynamics_wind, cable_tension_wind
+from .plot_wind import plot_wind_profile
 
 
 def run_sim_wind(controller, x0, p, cfg, wind):
@@ -40,14 +41,18 @@ def main():
     x0, p = default_x0(), NOMINAL
 
     cases = {
-        "no wind":       None,
-        "steady":        WindConfig(gust_enabled=False),
-        "steady+gusts":  WindConfig(gust_period=5.0, gust_duration=1.0),
+        "gusts":        WindConfig(gust_enabled=True),
+        "steady":       WindConfig(gust_enabled=False)
     }
     controllers = {"backstepping": ctl.backstepping}
 
+    results = {}
+    animations = {}
+    
     for case, wind in cases.items():
-        results = {}
+        if wind is not None: 
+            plot_wind_profile(wind, t_end=cfg.t_end,
+                              title=f"Wind profile: {case}")
         for name, c in controllers.items():
             res = run_sim_wind(c, x0, p, cfg, wind)
             label = f"{name} [{case}]"
@@ -55,7 +60,10 @@ def main():
             plot_states(res, title=label)
             plot_load_tracking(res, p=p, title=label)
             results[label] = res
-        plot_compare(results)
+            animations[name] = animate_system(res, p=p, title=name)
+        
+        if len(results) > 1:
+                plot_compare(results)
     plt.show()
 
 

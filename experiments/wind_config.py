@@ -5,13 +5,13 @@ from dataclasses import dataclass
 
 @dataclass
 class WindConfig:
-    steady_speed: float = 2.0       # m/s
+    steady_speed: float = 0.3       # m/s
     steady_dir_deg: float = 0.0     # 0 = +x, 90 = +y
     gust_enabled: bool = True
-    gust_speed: float = 4.0         # peak extra speed, m/s
+    gust_speed: float = 0.2       # peak extra speed, m/s
     gust_dir_deg: float = 0.0
     gust_period: float = 5.0        # s between gust starts
-    gust_duration: float = 1.0      # s per gust
+    gust_duration: float = 3.0      # s per gust
     gust_t_first: float = 3.0       # s of first gust
     rho: float = 1.225
     CdA_load: float = 0.02          # m^2
