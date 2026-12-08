@@ -2,7 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from dataclasses import replace
 
-from plotting import plot_compare
 from controllers.backstepping_controller import BacksteppingController
 from params_config import NOMINAL, reference, REF, SimConfig, default_x0
 from sim import run_sim
