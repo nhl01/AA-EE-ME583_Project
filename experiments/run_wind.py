@@ -5,8 +5,7 @@ from dataclasses import replace
 from scipy.integrate import solve_ivp
 
 from params_config import NOMINAL, SimConfig, default_x0
-from analysis import summarize
-from plotting import plot_states, plot_load_tracking, plot_compare, animate_system
+from plotting import plot_load_tracking, plot_compare
 import controllers as ctl
 
 from .wind_config import WindConfig
@@ -41,29 +40,20 @@ def main():
     x0, p = default_x0(), NOMINAL
 
     cases = {
-        "gusts":        WindConfig(gust_enabled=True),
-        "steady":       WindConfig(gust_enabled=False)
+        "steady":        WindConfig(gust_enabled=False),
+        "gusts":       WindConfig(gust_enabled=True)
     }
     controllers = {"backstepping": ctl.backstepping}
 
     results = {}
-    animations = {}
     
-    for case, wind in cases.items():
-        if wind is not None: 
-            plot_wind_profile(wind, t_end=cfg.t_end,
-                              title=f"Wind profile: {case}")
+    for case, wind in cases.items(): 
         for name, c in controllers.items():
             res = run_sim_wind(c, x0, p, cfg, wind)
-            label = f"{name} [{case}]"
-            summarize(res, label)
-            plot_states(res, title=label)
+            label = f"{case}"
+            plot_wind_profile(wind, t_end=cfg.t_end,title=f"Wind profile: {case}")
             plot_load_tracking(res, p=p, title=label)
             results[label] = res
-            animations[name] = animate_system(res, p=p, title=name)
-        
-        if len(results) > 1:
-                plot_compare(results)
     plt.show()
 
 
